@@ -13,7 +13,10 @@ from __future__ import annotations
 import sys
 from typing import Iterable, TextIO
 
-from recommender.mapper_pairs import parse_pair_record
+try:
+    from recommender.mapper_pairs import parse_pair_record
+except ImportError:
+    from mapper_pairs import parse_pair_record
 
 
 def combine_pairs(lines: Iterable[str], output: TextIO) -> int:

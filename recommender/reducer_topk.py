@@ -15,7 +15,10 @@ import heapq
 import sys
 from typing import Iterable, List, TextIO, Tuple
 
-from recommender.mapper_topk import parse_similarity_edge
+try:
+    from recommender.mapper_topk import parse_similarity_edge
+except ImportError:
+    from mapper_topk import parse_similarity_edge
 
 
 def _flush_topk(

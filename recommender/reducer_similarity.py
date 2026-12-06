@@ -17,7 +17,10 @@ import math
 import sys
 from typing import Iterable, TextIO
 
-from recommender.mapper_pairs import parse_pair_record
+try:
+    from recommender.mapper_pairs import parse_pair_record
+except ImportError:
+    from mapper_pairs import parse_pair_record
 
 
 def compute_cosine_similarity(
