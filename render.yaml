@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: cinematch
+    runtime: docker
+    plan: starter
+    healthCheckPath: /api/health
+    envVars:
+      - key: FLASK_ENV
+        value: production
+      - key: SECRET_KEY
+        generateValue: true
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: TMDB_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+    disk:
+      name: cinematch-data
+      mountPath: /app/backend/instance
+      sizeGB: 1

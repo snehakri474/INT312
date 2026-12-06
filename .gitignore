@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+
+# Environment & Secrets
+.env
+.env.local
+
+# Database & Generated Artifacts
+*.db
+*.sqlite
+*.sqlite3
+instance/
+backend/instance/
+recommender/artifacts/
+recommender/tmp_mr/
+data/processed/
+
+# Large Datasets (never commit MovieLens CSVs)
+ml-25m/
+*.csv
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+yarn-debug.log*
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
