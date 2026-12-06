@@ -12,6 +12,5 @@ backend/instance
 recommender/artifacts
 recommender/tmp_mr
 frontend/node_modules
-frontend/dist
 tests
 .env
