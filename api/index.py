@@ -15,7 +15,7 @@ from backend.scripts.import_seed import import_seed_if_empty
 
 
 class VercelPathMiddleware:
-    """Restore original /api/... PATH_INFO when Vercel rewrites to /api/index.py."""
+    """Restore original /api/... PATH_INFO when Vercel rewrites to /api/index."""
 
     def __init__(self, wsgi_app):
         self.wsgi_app = wsgi_app
@@ -34,6 +34,12 @@ class VercelPathMiddleware:
             if restored_path:
                 environ["PATH_INFO"] = restored_path
             environ["QUERY_STRING"] = urlencode(kept)
+        elif environ.get("PATH_INFO") in ("/api/index", "/api/index.py"):
+            for header_key in ("HTTP_X_MATCHED_PATH", "RAW_URI", "REQUEST_URI", "HTTP_X_ORIGINAL_URL"):
+                candidate = environ.get(header_key)
+                if candidate and candidate.startswith("/api/") and not candidate.startswith("/api/index"):
+                    environ["PATH_INFO"] = candidate.split("?", 1)[0]
+                    break
         return self.wsgi_app(environ, start_response)
 
 
