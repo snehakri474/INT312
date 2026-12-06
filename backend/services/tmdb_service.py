@@ -7,6 +7,7 @@ Priority 2: Public Cinemeta/Metahub metadata using MovieLens `links.csv` `imdb_i
 
 from __future__ import annotations
 
+import os
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Iterable, Optional
@@ -86,13 +87,23 @@ def _enrich_from_cinemeta(movie: Movie) -> bool:
     return True
 
 
+def _server_fetch_enabled() -> bool:
+    if os.getenv("ENABLE_SERVER_METADATA_FETCH", "").lower() == "false":
+        return False
+    # PythonAnywhere free accounts block non-whitelisted outbound hosts;
+    # browser still loads Metahub poster_url/backdrop_url directly with zero delay.
+    if os.getenv("PYTHONANYWHERE_DOMAIN") and not tmdb_is_configured():
+        return False
+    return True
+
+
 def enrich_movie_from_tmdb(movie: Movie, force: bool = False) -> bool:
     """Fetch and cache poster, backdrop, and metadata for a Movie.
 
     Uses TMDB API when configured; falls back to Cinemeta (IMDb ID) otherwise.
     Never raises on API or network failures.
     """
-    if current_app.config.get("TESTING"):
+    if current_app.config.get("TESTING") or not _server_fetch_enabled():
         return False
     if not force and not _needs_refresh(movie):
         return False

@@ -11,6 +11,8 @@ load_dotenv(os.path.join(BASE_DIR, ".env"))
 
 
 def _default_sqlite_uri() -> str:
+    if os.getenv("VERCEL"):
+        return "sqlite:////tmp/cinematch.db"
     db_path = os.path.join(BASE_DIR, "backend", "instance", "cinematch.db")
     os.makedirs(os.path.dirname(db_path), exist_ok=True)
     return f"sqlite:///{db_path.replace(os.sep, '/')}"

@@ -213,6 +213,37 @@ The production app is available at `http://localhost:5000`.
 - On first boot against an empty SQLite or PostgreSQL database, `backend/scripts/import_seed.py` automatically imports `backend/seed_snapshot.json.gz` (5,000 top MovieLens 25M movies + 120,838 MapReduce similarity edges).
 - Set `SECRET_KEY`, `JWT_SECRET_KEY`, and optionally `TMDB_API_KEY` and `DATABASE_URL` (PostgreSQL or persistent SQLite) in your hosting provider's environment variables.
 
+### Option 3: PythonAnywhere (Free, No Credit Card)
+
+1. Sign up for a free Beginner account at **https://www.pythonanywhere.com**.
+2. Open a **Bash console** and run:
+   ```bash
+   git clone https://github.com/snehakri474/INT312.git
+   cd INT312
+   python3.11 -m venv .venv
+   source .venv/bin/activate
+   pip install -r requirements.txt
+   ```
+   *(Prebuilt `frontend/dist` and `backend/seed_snapshot.json.gz` are included, so no Node.js install is needed and the SQLite DB seeds automatically on first WSGI load.)*
+3. In the **Web** tab:
+   - **Add a new web app** → **Manual configuration** → **Python 3.11**.
+   - Set **Virtualenv** to `/home/<your-username>/INT312/.venv`.
+   - Edit the **WSGI configuration file** to:
+     ```python
+     import os
+     import sys
+
+     project_home = "/home/<your-username>/INT312"
+     if project_home not in sys.path:
+         sys.path.insert(0, project_home)
+
+     os.environ.setdefault("SECRET_KEY", "replace-with-a-random-secret")
+     os.environ.setdefault("JWT_SECRET_KEY", "replace-with-a-long-jwt-secret")
+
+     from wsgi import application
+     ```
+   - Click **Reload** and open `https://<your-username>.pythonanywhere.com`.
+
 ---
 
 ## Future Enhancements
