@@ -27,4 +27,4 @@ RUN mkdir -p /app/backend/instance /app/recommender/artifacts
 
 EXPOSE 5000
 
-CMD ["sh", "-c", "python -m backend.scripts.import_seed && gunicorn --bind 0.0.0.0:${PORT:-5000} --workers 2 --threads 4 --timeout 120 wsgi:app"]
+CMD ["sh", "-c", "python -m backend.scripts.import_seed && gunicorn --bind 0.0.0.0:${PORT:-5000} --workers ${WEB_CONCURRENCY:-2} --threads 4 --timeout 120 wsgi:app"]
