@@ -214,14 +214,17 @@ class HadoopStreamingRunner:
                 "HADOOP_STREAMING_JAR is not configured or does not exist on disk."
             )
 
+        run_cwd = None
         if self.config.local_mode:
             out_base = os.path.abspath(self.config.output_base)
             for sub in ("stage1_pairs", "stage2_similarity", "stage3_topk"):
                 target = os.path.join(out_base, sub)
                 if os.path.exists(target):
                     shutil.rmtree(target, ignore_errors=True)
+            run_cwd = os.path.join(out_base, "_hadoop_work")
+            os.makedirs(run_cwd, exist_ok=True)
 
         for idx, cmd in enumerate(commands, start=1):
             print(f"[Hadoop Streaming Job {idx}/3] Starting...", flush=True)
-            subprocess.run(cmd, check=True)
+            subprocess.run(cmd, check=True, cwd=run_cwd)
         return formatted

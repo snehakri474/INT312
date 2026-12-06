@@ -161,14 +161,15 @@ def train_local_mapreduce(
 def train_hadoop_streaming(
     dataset_dir: str,
     top_movies: int = 2500,
-    max_rows: Optional[int] = 500_000,
+    max_rows: Optional[int] = 250_000,
     min_co_ratings: int = 5,
     shrinkage: float = 25.0,
     min_similarity: float = 0.05,
     top_k: int = 50,
     max_items_per_user: int = 40,
     local_mode: bool = True,
-) -> ModelRun:
+    skip_db: bool = False,
+) -> Optional[ModelRun]:
     """Execute the 3-stage pipeline via Apache Hadoop Streaming and persist results."""
     t0 = time.perf_counter()
     ratings_csv = os.path.join(dataset_dir, "ratings.csv")
@@ -183,6 +184,26 @@ def train_hadoop_streaming(
     hadoop_out_dir = os.path.join(artifacts_dir, "hadoop_output")
     os.makedirs(hadoop_out_dir, exist_ok=True)
 
+    # In local Hadoop Streaming, slicing to a bounded input file prevents Java PipeMapRed
+    # broken-pipe errors from early mapper exit and avoids spawning 20+ splits on 678MB CSV.
+    effective_input = ratings_csv
+    mapper_max_rows = None if (max_rows is not None and max_rows <= 0) else max_rows
+    if local_mode and mapper_max_rows:
+        slice_path = os.path.join(artifacts_dir, "hadoop_input_slice.csv")
+        written = 0
+        with (
+            open(ratings_csv, "r", encoding="utf-8") as src,
+            open(slice_path, "w", encoding="utf-8", newline="\n") as dst,
+        ):
+            for idx, line in enumerate(src):
+                if idx > mapper_max_rows:
+                    break
+                dst.write(line)
+                written += 1
+        effective_input = slice_path
+        mapper_max_rows = None
+        print(f"Prepared {written - 1:,}-row input slice at {slice_path}.", flush=True)
+
     allowed = _get_allowed_movies(top_movies)
     allowed_file = None
     if allowed:
@@ -193,7 +214,7 @@ def train_hadoop_streaming(
 
     runner = HadoopStreamingRunner(
         HadoopConfig(
-            input_path=ratings_csv if local_mode else os.getenv("HADOOP_INPUT_PATH", "/cinematch/input/ratings.csv"),
+            input_path=effective_input if local_mode else os.getenv("HADOOP_INPUT_PATH", "/cinematch/input/ratings.csv"),
             output_base=hadoop_out_dir if local_mode else os.getenv("HADOOP_OUTPUT_PATH", "/cinematch/output"),
             min_co_ratings=min_co_ratings,
             shrinkage=shrinkage,
@@ -202,7 +223,7 @@ def train_hadoop_streaming(
             max_items_per_user=max_items_per_user,
             local_mode=local_mode,
             allowed_movies_file=allowed_file,
-            max_rows=None if (max_rows is not None and max_rows <= 0) else max_rows,
+            max_rows=mapper_max_rows,
         )
     )
     runner.execute(dry_run=False)
@@ -212,6 +233,14 @@ def train_hadoop_streaming(
     part_files = [p for p in part_files if not p.endswith(".crc")]
     if not part_files:
         raise RuntimeError("Hadoop Streaming finished but produced no stage3_topk/part-* output files.")
+
+    if skip_db:
+        edge_count = sum(1 for p in part_files for _ in open(p, encoding="utf-8"))
+        print(
+            f"[hadoop_streaming] Demo run finished in {elapsed:.2f}s ({edge_count:,} edges in {part_files[0]}); DB untouched (--skip-db).",
+            flush=True,
+        )
+        return None
 
     return _persist_similarity_files(
         tsv_paths=part_files,
@@ -235,6 +264,7 @@ def main() -> None:
     parser.add_argument("--top-k", type=int, default=app.config["RECOMMENDER_TOP_K"])
     parser.add_argument("--hadoop", action="store_true")
     parser.add_argument("--hadoop-local", action="store_true", help="Run Hadoop Streaming in local standalone mode")
+    parser.add_argument("--skip-db", action="store_true", help="Run Hadoop Streaming without overwriting SQLite DB")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -266,6 +296,7 @@ def main() -> None:
                 top_k=args.top_k,
                 max_items_per_user=args.max_items_per_user,
                 local_mode=args.hadoop_local,
+                skip_db=args.skip_db,
             )
         return
 
