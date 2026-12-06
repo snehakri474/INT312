@@ -1,0 +1,17 @@
+.git
+.venv
+venv
+.pytest_cache
+__pycache__
+*.pyc
+*.db
+*.sqlite*
+*.csv
+ml-25m
+backend/instance
+recommender/artifacts
+recommender/tmp_mr
+frontend/node_modules
+frontend/dist
+tests
+.env

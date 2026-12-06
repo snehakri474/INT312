@@ -37,5 +37,6 @@ yarn-debug.log*
 # IDE / OS
 .vscode/
 .idea/
+.vercel/
 .DS_Store
 Thumbs.db
