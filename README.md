@@ -32,7 +32,7 @@ CineMatch is a full-stack movie recommendation platform built on the **MovieLens
 | **Frontend** | React 18, Vite, Tailwind CSS, React Router, Framer Motion, Lucide React, Recharts |
 | **Backend** | Python 3.11, Flask, Flask-SQLAlchemy, Flask-Bcrypt, Flask-JWT-Extended, Flask-CORS |
 | **Database** | SQLite (dev) with PostgreSQL-compatible SQLAlchemy schema & indexes |
-| **Recommendation Engine** | Pure-Python MapReduce (Mapper / External Shuffle / Combiner / Reducer) + Hadoop Streaming |
+| **Recommendation Engine** | Apache Hadoop 3.4.3 Java MapReduce (`CineMatchDriver`), Pure-Python MapReduce, Hadoop Streaming |
 | **External Metadata** | TMDB API v3 (cached in DB, graceful offline fallback via MovieLens `links.csv` & genome tags) |
 | **Testing** | Pytest |
 
@@ -112,7 +112,17 @@ python3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m backend.scripts.export_seed --max-movies 5000
 ```
 
-To inspect or execute the **Hadoop Streaming** commands using the exact same MapReduce scripts:
+To compile and execute the **native Java Hadoop MapReduce** pipeline (`mapreduce_java/src/com/cinematch/mapreduce/`):
+
+```powershell
+# Compile Java Mappers, Combiner, Reducers, and CineMatchDriver into cinematch-mapreduce.jar
+powershell -ExecutionPolicy Bypass -File mapreduce_java\build.ps1
+
+# Run all 3 Java MapReduce jobs locally on Hadoop 3.4.3 (adds --skip-db to leave existing DB intact)
+.\.venv\Scripts\python.exe -m backend.scripts.train_model --hadoop-java --hadoop-local --top-movies 2500 --max-rows 250000 --skip-db
+```
+
+To inspect or execute the **Hadoop Streaming** commands using the Python MapReduce scripts:
 
 ```powershell
 .\.venv\Scripts\python.exe -m backend.scripts.train_model --hadoop --dry-run

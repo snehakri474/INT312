@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from recommender.combiner_pairs import combine_pairs
-from recommender.hadoop_runner import HadoopConfig, HadoopStreamingRunner
+from recommender.hadoop_runner import HadoopConfig, HadoopJavaRunner, HadoopStreamingRunner
 from recommender.local_runner import LocalMapReduceRunner, run_in_memory_pipeline
 from recommender.mapper_pairs import map_pairs
 from recommender.mapper_ratings import map_ratings
@@ -237,3 +237,19 @@ def test_hadoop_streaming_runner_builds_three_jobs():
     assert "mapper_ratings.py" in cmds[0]
     assert "combiner_pairs.py" in cmds[1]
     assert "reducer_topk.py" in cmds[2]
+
+
+def test_hadoop_java_runner_builds_driver_command():
+    runner = HadoopJavaRunner(
+        HadoopConfig(
+            input_path="/cinematch/input/ratings.csv",
+            output_base="/cinematch/output",
+            min_co_ratings=5,
+            top_k=50,
+            local_mode=False,
+        )
+    )
+    cmd = runner.execute(dry_run=True)
+    assert "cinematch-mapreduce.jar" in cmd
+    assert "cinematch.min.co.ratings=5" in cmd
+    assert "cinematch.top.k=50" in cmd

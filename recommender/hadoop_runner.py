@@ -228,3 +228,96 @@ class HadoopStreamingRunner:
             print(f"[Hadoop Streaming Job {idx}/3] Starting...", flush=True)
             subprocess.run(cmd, check=True, cwd=run_cwd)
         return formatted
+
+
+class HadoopJavaRunner:
+    """Builds and executes the native Java Hadoop MapReduce JAR (CineMatchDriver)."""
+
+    def __init__(self, config: Optional[HadoopConfig] = None, jar_path: Optional[str] = None) -> None:
+        self.config = config or HadoopConfig()
+        root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        self.jar_path = jar_path or os.path.join(
+            root_dir, "recommender", "artifacts", "cinematch-mapreduce.jar"
+        )
+        self.build_script = os.path.join(root_dir, "mapreduce_java", "build.ps1")
+
+    def _hadoop_exe(self) -> str:
+        if os.name == "nt" and self.config.hadoop_bin == "hadoop.cmd":
+            found = shutil.which("hadoop.cmd") or shutil.which("hadoop")
+            return found or "hadoop.cmd"
+        return self.config.hadoop_bin
+
+    @staticmethod
+    def _to_hadoop_uri(path: str, local_mode: bool) -> str:
+        if not local_mode:
+            return path
+        if path.startswith("file:/"):
+            return path
+        norm = os.path.abspath(path).replace("\\", "/")
+        return f"file:///{norm}" if not norm.startswith("/") else f"file://{norm}"
+
+    def build_jar(self) -> str:
+        """Compile Java MapReduce sources into cinematch-mapreduce.jar on Windows."""
+        if os.name != "nt":
+            raise RuntimeError("Automated build.ps1 is configured for Windows; run javac/jar on Linux.")
+        subprocess.run(
+            ["powershell", "-ExecutionPolicy", "Bypass", "-File", self.build_script],
+            check=True,
+        )
+        return self.jar_path
+
+    def build_command(self) -> List[str]:
+        """Build the `hadoop jar cinematch-mapreduce.jar` CLI command."""
+        hadoop_exe = self._hadoop_exe()
+        input_uri = self._to_hadoop_uri(self.config.input_path, self.config.local_mode)
+        output_uri = self._to_hadoop_uri(self.config.output_base, self.config.local_mode)
+
+        cmd = [
+            hadoop_exe,
+            "jar",
+            self.jar_path,
+        ]
+        if self.config.local_mode:
+            cmd.extend(["-D", "fs.defaultFS=file:///", "-D", "mapreduce.framework.name=local"])
+        else:
+            cmd.extend(["-D", f"mapreduce.job.reduces={self.config.num_reducers}"])
+
+        cmd.extend(
+            [
+                "-D",
+                f"cinematch.min.co.ratings={self.config.min_co_ratings}",
+                "-D",
+                f"cinematch.shrinkage={self.config.shrinkage}",
+                "-D",
+                f"cinematch.min.similarity={self.config.min_similarity}",
+                "-D",
+                f"cinematch.top.k={self.config.top_k}",
+                "-D",
+                f"cinematch.max.items.per.user={self.config.max_items_per_user}",
+            ]
+        )
+        if self.config.allowed_movies_file:
+            cmd.extend(["-D", f"cinematch.allowed.movies.file={os.path.abspath(self.config.allowed_movies_file)}"])
+
+        cmd.extend([input_uri, output_uri])
+        return cmd
+
+    def execute(self, dry_run: bool = True, auto_build: bool = True) -> str:
+        """Compile if needed and execute the 3-stage Java Hadoop MapReduce JAR."""
+        cmd = self.build_command()
+        formatted = " ".join(cmd)
+        if dry_run:
+            return formatted
+
+        if auto_build or not os.path.exists(self.jar_path):
+            self.build_jar()
+
+        run_cwd = None
+        if self.config.local_mode:
+            out_base = os.path.abspath(self.config.output_base)
+            os.makedirs(out_base, exist_ok=True)
+            run_cwd = out_base
+
+        print("[Hadoop Java MapReduce] Running 3-stage CineMatchDriver JAR...", flush=True)
+        subprocess.run(cmd, check=True, cwd=run_cwd)
+        return formatted

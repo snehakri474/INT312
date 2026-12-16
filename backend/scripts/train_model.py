@@ -20,7 +20,7 @@ from backend.app import create_app
 from backend.extensions import db
 from backend.models.movie import Movie, MovieSimilarity
 from backend.models.recommendation import ModelRun
-from recommender.hadoop_runner import HadoopConfig, HadoopStreamingRunner
+from recommender.hadoop_runner import HadoopConfig, HadoopJavaRunner, HadoopStreamingRunner
 from recommender.local_runner import LocalMapReduceRunner
 
 
@@ -251,6 +251,95 @@ def train_hadoop_streaming(
     )
 
 
+def train_hadoop_java(
+    dataset_dir: str,
+    top_movies: int = 2500,
+    max_rows: Optional[int] = 250_000,
+    min_co_ratings: int = 5,
+    shrinkage: float = 25.0,
+    min_similarity: float = 0.05,
+    top_k: int = 50,
+    max_items_per_user: int = 40,
+    local_mode: bool = True,
+    skip_db: bool = False,
+) -> Optional[ModelRun]:
+    """Execute the 3-stage native Java Hadoop MapReduce JAR and persist results."""
+    t0 = time.perf_counter()
+    ratings_csv = os.path.join(dataset_dir, "ratings.csv")
+    if not os.path.exists(ratings_csv):
+        raise FileNotFoundError(f"ratings.csv not found at {ratings_csv}")
+
+    artifacts_dir = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+        "recommender",
+        "artifacts",
+    )
+    hadoop_out_dir = os.path.join(artifacts_dir, "hadoop_java_output")
+    os.makedirs(hadoop_out_dir, exist_ok=True)
+
+    effective_input = ratings_csv
+    capped = None if (max_rows is not None and max_rows <= 0) else max_rows
+    if local_mode and capped:
+        slice_path = os.path.join(artifacts_dir, "hadoop_input_slice.csv")
+        written = 0
+        with (
+            open(ratings_csv, "r", encoding="utf-8") as src,
+            open(slice_path, "w", encoding="utf-8", newline="\n") as dst,
+        ):
+            for idx, line in enumerate(src):
+                if idx > capped:
+                    break
+                dst.write(line)
+                written += 1
+        effective_input = slice_path
+        print(f"Prepared {written - 1:,}-row input slice at {slice_path}.", flush=True)
+
+    allowed = _get_allowed_movies(top_movies)
+    allowed_file = None
+    if allowed:
+        allowed_file = os.path.join(artifacts_dir, "allowed_movies.txt")
+        with open(allowed_file, "w", encoding="utf-8", newline="\n") as fh:
+            for mid in sorted(allowed):
+                fh.write(f"{mid}\n")
+
+    runner = HadoopJavaRunner(
+        HadoopConfig(
+            input_path=effective_input if local_mode else os.getenv("HADOOP_INPUT_PATH", "/cinematch/input/ratings.csv"),
+            output_base=hadoop_out_dir if local_mode else os.getenv("HADOOP_OUTPUT_PATH", "/cinematch/output"),
+            min_co_ratings=min_co_ratings,
+            shrinkage=shrinkage,
+            min_similarity=min_similarity,
+            top_k=top_k,
+            max_items_per_user=max_items_per_user,
+            local_mode=local_mode,
+            allowed_movies_file=allowed_file,
+        )
+    )
+    runner.execute(dry_run=False, auto_build=True)
+    elapsed = time.perf_counter() - t0
+
+    part_files = sorted(glob.glob(os.path.join(hadoop_out_dir, "stage3_topk", "part-*")))
+    part_files = [p for p in part_files if not p.endswith(".crc")]
+    if not part_files:
+        raise RuntimeError("Hadoop Java MapReduce finished but produced no stage3_topk/part-* output files.")
+
+    if skip_db:
+        edge_count = sum(1 for p in part_files for _ in open(p, encoding="utf-8"))
+        print(
+            f"[hadoop_java] Demo run finished in {elapsed:.2f}s ({edge_count:,} edges in {part_files[0]}); DB untouched (--skip-db).",
+            flush=True,
+        )
+        return None
+
+    return _persist_similarity_files(
+        tsv_paths=part_files,
+        execution_mode="hadoop_java",
+        ratings_processed=max_rows or 0,
+        elapsed_seconds=elapsed,
+        notes=f"hadoop_local={local_mode}, top_movies={top_movies}, top_k={top_k}",
+    )
+
+
 def main() -> None:
     app = create_app()
     parser = argparse.ArgumentParser(description="Train CineMatch MapReduce model")
@@ -263,10 +352,41 @@ def main() -> None:
     parser.add_argument("--min-similarity", type=float, default=app.config["RECOMMENDER_MIN_SIMILARITY"])
     parser.add_argument("--top-k", type=int, default=app.config["RECOMMENDER_TOP_K"])
     parser.add_argument("--hadoop", action="store_true")
-    parser.add_argument("--hadoop-local", action="store_true", help="Run Hadoop Streaming in local standalone mode")
-    parser.add_argument("--skip-db", action="store_true", help="Run Hadoop Streaming without overwriting SQLite DB")
+    parser.add_argument("--hadoop-java", action="store_true", help="Run native Java Hadoop MapReduce JAR")
+    parser.add_argument("--hadoop-local", action="store_true", help="Run Hadoop in local standalone mode")
+    parser.add_argument("--skip-db", action="store_true", help="Run Hadoop without overwriting SQLite DB")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
+
+    if args.hadoop_java:
+        if args.dry_run:
+            runner = HadoopJavaRunner(
+                HadoopConfig(
+                    min_co_ratings=args.min_co_ratings,
+                    shrinkage=args.shrinkage,
+                    min_similarity=args.min_similarity,
+                    top_k=args.top_k,
+                    max_items_per_user=args.max_items_per_user,
+                    local_mode=args.hadoop_local,
+                )
+            )
+            print(f"[Hadoop Java] {runner.execute(dry_run=True)}")
+            return
+
+        with app.app_context():
+            train_hadoop_java(
+                dataset_dir=args.dataset_dir,
+                top_movies=args.top_movies,
+                max_rows=args.max_rows,
+                min_co_ratings=args.min_co_ratings,
+                shrinkage=args.shrinkage,
+                min_similarity=args.min_similarity,
+                top_k=args.top_k,
+                max_items_per_user=args.max_items_per_user,
+                local_mode=args.hadoop_local,
+                skip_db=args.skip_db,
+            )
+        return
 
     if args.hadoop:
         if args.dry_run:
