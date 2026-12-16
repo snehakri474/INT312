@@ -38,6 +38,11 @@ class Config:
         SQLALCHEMY_DATABASE_URI = f"sqlite:///{abs_path.replace(os.sep, '/')}"
 
     SQLALCHEMY_TRACK_MODIFICATIONS = False
+    SQLALCHEMY_ENGINE_OPTIONS = (
+        {"pool_pre_ping": True, "pool_recycle": 300}
+        if not SQLALCHEMY_DATABASE_URI.startswith("sqlite")
+        else {}
+    )
 
     MOVIELENS_DATASET_PATH = os.getenv(
         "MOVIELENS_DATASET_PATH",
