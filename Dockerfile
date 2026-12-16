@@ -20,6 +20,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY backend/ ./backend/
 COPY recommender/ ./recommender/
+COPY mapreduce_java/ ./mapreduce_java/
+COPY tests/ ./tests/
 COPY wsgi.py ./
 COPY --from=frontend-builder /app/frontend/dist ./frontend/dist
 

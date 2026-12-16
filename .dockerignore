@@ -9,6 +9,9 @@ frontend/node_modules
 frontend/dist
 backend/instance/*.db
 backend/instance/*.sqlite*
+mapreduce_java/build
+*.class
+*.jar
 recommender/artifacts
 recommender/tmp_mr
 ml-25m
